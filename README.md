@@ -4,6 +4,8 @@
 
 This project analyzes **229 Broadway musicals** that opened between 2000 and 2015 to understand how shows that run for at least a full year (52 weeks) differ from those that close earlier, and how accurately a musical's first **eight weeks** of box-office performance predict a one-year run.
 
+For a video introduction of the project analysis results, please look at https://youtu.be/EqTXt8h6H-A?si=f-xjcm0xsIjb28Jp
+
 ---
 
 ## 🎯 Project overview
