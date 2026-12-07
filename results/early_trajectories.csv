@@ -1,0 +1,33 @@
+"week","outcome","measure","n","median","lo","hi"
+1,"Ended before week 52","Average ticket (Jan 2020 US$)",121,75.7323554568122,63.6319297210858,87.3039385900783
+2,"Ended before week 52","Average ticket (Jan 2020 US$)",121,71.8502614784653,59.1724339535952,79.7190917530864
+3,"Ended before week 52","Average ticket (Jan 2020 US$)",121,71.8122776913106,60.1917240128068,82.129478695209
+4,"Ended before week 52","Average ticket (Jan 2020 US$)",121,73.0830869812147,62.541140066077,83.1530264420623
+5,"Ended before week 52","Average ticket (Jan 2020 US$)",121,78.1216574874372,65.2470443564356,86.989906037802
+6,"Ended before week 52","Average ticket (Jan 2020 US$)",121,81.0622027277687,68.799004913748,90.2807167019028
+7,"Ended before week 52","Average ticket (Jan 2020 US$)",121,81.4693459296482,70.8517356643357,93.3054914407352
+8,"Ended before week 52","Average ticket (Jan 2020 US$)",121,82.8084213065327,73.4041483933788,96.077052285662
+1,"Reached week 52","Average ticket (Jan 2020 US$)",80,90.3596581229398,74.2369995842656,113.819965409504
+2,"Reached week 52","Average ticket (Jan 2020 US$)",80,87.3822479579606,73.0532668899098,106.257630511073
+3,"Reached week 52","Average ticket (Jan 2020 US$)",80,86.7404691702714,73.3040346596751,103.135772676876
+4,"Reached week 52","Average ticket (Jan 2020 US$)",80,91.4140036578656,74.2543788145486,105.489824703601
+5,"Reached week 52","Average ticket (Jan 2020 US$)",80,90.9394073950093,77.4604411853991,103.679133233785
+6,"Reached week 52","Average ticket (Jan 2020 US$)",80,98.6912871810389,85.6142933805769,107.234838100181
+7,"Reached week 52","Average ticket (Jan 2020 US$)",80,102.671005713,90.2111570333374,113.096435744425
+8,"Reached week 52","Average ticket (Jan 2020 US$)",80,104.2142757497,89.9424438956876,114.708900559897
+1,"Ended before week 52","Seats filled (%)",121,84.97,70.01,92.27
+2,"Ended before week 52","Seats filled (%)",121,79,70,88.02
+3,"Ended before week 52","Seats filled (%)",121,79.2,69.91,87.53
+4,"Ended before week 52","Seats filled (%)",121,80.62,70,87.38
+5,"Ended before week 52","Seats filled (%)",121,78.96,68.75,89.04
+6,"Ended before week 52","Seats filled (%)",121,79.52,66.79,87.02
+7,"Ended before week 52","Seats filled (%)",121,75.68,61.87,85.49
+8,"Ended before week 52","Seats filled (%)",121,74.18,60.38,84.33
+1,"Reached week 52","Seats filled (%)",80,93.55,82.2525,98.9375
+2,"Reached week 52","Seats filled (%)",80,89.815,80.08,96.02
+3,"Reached week 52","Seats filled (%)",80,91.82,81.97,97.2925
+4,"Reached week 52","Seats filled (%)",80,92.34,84.16,97.8525
+5,"Reached week 52","Seats filled (%)",80,92.61,83.4375,99.79
+6,"Reached week 52","Seats filled (%)",80,93.115,82.755,98.9025
+7,"Reached week 52","Seats filled (%)",80,95.305,84.64,99.115
+8,"Reached week 52","Seats filled (%)",80,94.43,86.09,99.3925

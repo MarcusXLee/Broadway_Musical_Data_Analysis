@@ -1,0 +1,165 @@
+/* ==========================================================================
+   Report stylesheet: a calm reading page with a few Broadway touches
+   (marquee header, playbill-style numbers, gold rules).
+   ========================================================================== */
+:root {
+  --ink: #1f2430;          /* body text */
+  --muted: #5d6470;        /* captions, notes */
+  --stage: #17131c;        /* dark "stage" header */
+  --gold: #c8952c;         /* marquee / accent */
+  --gold-soft: #f7efdc;
+  --teal: #147d79;         /* reached 52 weeks (same as figures) */
+  --rust: #b45f32;         /* ended before 52 weeks (same as figures) */
+  --paper: #fffdf8;
+  --line: #e6dfd0;
+  --pad: clamp(1.1rem, 5vw, 3.6rem);
+  --serif: "Didot", "Bodoni 72", "Playfair Display", Georgia, "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Avenir Next", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+html { scroll-behavior: smooth; background: #efe8da; }
+body {
+  box-sizing: border-box;
+  max-width: 920px !important;
+  margin: 0 auto;
+  padding: 0 var(--pad) 4rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.7 var(--sans);
+  box-shadow: 0 0 40px rgba(60, 40, 10, .08);
+}
+
+/* ---- Marquee title block ------------------------------------------------- */
+h1.title {
+  margin: 0 calc(-1 * var(--pad)) 0;
+  padding: 2.6rem var(--pad) 1.1rem;
+  background: var(--stage);
+  color: #fbf3df;
+  font: 700 clamp(2.2rem, 5vw, 3.5rem)/1.08 var(--serif);
+  letter-spacing: -.01em;
+  position: relative;
+}
+h1.title::before {               /* row of marquee bulbs */
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 14px;
+  background: radial-gradient(circle, #ffd977 0 3px, #a8781f 3.5px 4px, transparent 4.5px) 0 50% / 22px 14px repeat-x,
+              #0d0a10;
+}
+.subtitle, h3.subtitle {
+  margin: 0 calc(-1 * var(--pad));
+  padding: 0 var(--pad) 1.5rem;
+  background: var(--stage);
+  color: var(--gold);
+  font: italic 400 1.25rem/1.4 var(--serif);
+  border-bottom: 4px double var(--gold);
+}
+.author, h4.author {
+  margin: 0 calc(-1 * var(--pad)) 0;
+  padding: 0 var(--pad) 1.5rem;
+  background: var(--stage);
+  color: #b9b1a3;
+  font: 500 .82rem/1.4 var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  border-bottom: 4px double var(--gold);
+}
+
+/* ---- Navigation ---------------------------------------------------------- */
+nav {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; flex-wrap: wrap; gap: .3rem 1.3rem;
+  margin: 0 calc(-1 * var(--pad)) 1.6rem;
+  padding: .7rem var(--pad);
+  background: rgba(255, 253, 248, .96);
+  border-bottom: 1px solid var(--line);
+  font: 600 .8rem/1.4 var(--sans);
+  letter-spacing: .04em;
+}
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--teal); }
+
+/* ---- Headings & text ----------------------------------------------------- */
+h2, h3, h4 { font-family: var(--serif); color: var(--stage); line-height: 1.15; font-weight: 700; }
+h2 {
+  font-size: clamp(1.7rem, 3.2vw, 2.25rem);
+  margin: 2.4em 0 .5em; padding-top: .7em;
+  border-top: 1px solid var(--line);
+  position: relative;
+}
+h2::before {                     /* small gold rule above each section */
+  content: ""; position: absolute; top: -2px; left: 0; width: 64px; height: 3px; background: var(--gold);
+}
+h3 { font-size: 1.35rem; margin: 1.7em 0 .4em; }
+p { margin: .6em 0 1em; }
+li { margin: .25em 0; }
+strong { color: #111; }
+a { color: var(--teal); text-underline-offset: 3px; }
+code { font-size: .88em; background: #f3eee3; padding: .05em .3em; border-radius: 3px; }
+
+.lead {
+  margin: 1.2rem 0 1.4rem;
+  font: italic 1.3rem/1.55 var(--serif);
+  color: #2a2630;
+}
+.lead p { margin: 0; }
+
+/* ---- At-a-glance numbers (playbill style) -------------------------------- */
+.glance {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem;
+  margin: 1.2rem 0 1.6rem;
+}
+.glance > div {
+  background: var(--gold-soft);
+  border-top: 3px solid var(--gold);
+  border-radius: 4px;
+  padding: .8rem .9rem .9rem;
+  font-size: .86rem; line-height: 1.45; color: #3a3530;
+}
+.glance .big {
+  display: block;
+  font: 700 1.9rem/1.1 var(--serif);
+  color: var(--teal);
+  margin-bottom: .3rem;
+}
+.glance p { margin: 0; }
+
+/* ---- Call-out boxes ------------------------------------------------------ */
+.keypoint, .howto {
+  margin: 1.4rem 0; padding: .9rem 1.2rem;
+  border-radius: 4px;
+}
+.keypoint { background: var(--gold-soft); border-left: 4px solid var(--gold); }
+.howto    { background: #eaf4f2; border-left: 4px solid var(--teal); }
+.keypoint p, .howto p { margin: .2em 0; }
+
+/* ---- Figures & tables ---------------------------------------------------- */
+.figure, figure { margin: 1.2rem 0 1.6rem; }
+img { display: block; max-width: 100%; height: auto; margin: auto; border-radius: 3px; }
+p.caption, figcaption {
+  font: .88rem/1.5 var(--sans); color: var(--muted);
+  margin-top: .5rem; padding-left: .8rem; border-left: 2px solid var(--line);
+}
+table {
+  border-collapse: collapse; width: 100%; margin: 1rem 0 1.4rem;
+  font-size: .9em; font-variant-numeric: tabular-nums;
+}
+th, td { padding: .5rem .6rem; vertical-align: top; border-bottom: 1px solid var(--line); text-align: left; }
+thead th {
+  background: var(--stage); color: #fbf3df;
+  font-weight: 600; font-size: .92em; border-bottom: 2px solid var(--gold);
+}
+tbody tr:nth-child(even) td { background: #faf6ec; }
+
+/* ---- Small screens & print ---------------------------------------------- */
+@media (max-width: 720px) {
+  body { font-size: 15.5px; }
+  .glance { grid-template-columns: repeat(2, 1fr); }
+  table { font-size: .78em; display: block; overflow-x: auto; }
+  th, td { padding: .35rem; }
+}
+@media print {
+  html, body { background: white; box-shadow: none; }
+  body { font-size: 10pt; padding: 0; }
+  nav { display: none; }
+  figure, table, img, .glance, .keypoint, .howto { break-inside: avoid; }
+}

@@ -1,0 +1,359 @@
+---
+title: "What Makes a Broadway Musical Last?"
+subtitle: "Exploring box-office patterns and predicting one-year runs"
+lang: en
+output:
+  html_document:
+    self_contained: true
+    theme: null
+    highlight: null
+    mathjax: null
+    css: report.css
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center", out.width = "100%")
+
+# Rebuild the full analysis pipeline from the bundled raw data so the report is
+# completely reproducible. Each script runs in its own clean environment.
+for (mod in c("cohort", "explore", "predict")) {
+  sys.source(file.path("scripts", paste0(mod, ".R")), envir = new.env(parent = globalenv()))
+}
+
+read_res <- function(name) read.csv(file.path("results", paste0(name, ".csv")), stringsAsFactors = FALSE)
+runs     <- read_res("runs")
+eligible <- read_res("eligible")
+weeks    <- read_res("weeks")
+eda_sum  <- read_res("eda_summary")
+eda_test <- read_res("eda_tests")
+metrics  <- read_res("prediction_metrics")
+coefs    <- read_res("logistic_coefs")
+scores   <- read_res("prediction_scores")
+imp      <- read_res("prediction_importance")
+splits   <- read_res("prediction_split")
+traj     <- read_res("early_trajectories")
+
+# ---- Small formatting helpers ------------------------------------------------
+table_html <- function(df) knitr::kable(df, format = "html", row.names = FALSE, escape = TRUE)
+fmt_p   <- function(p) ifelse(p < 0.001, "< 0.001", sprintf("%.3f", p))
+pct     <- function(x, d = 1) sprintf(paste0("%.", d, "f%%"), 100 * x)
+# Dollar signs are escaped so pandoc never mistakes two prices for LaTeX math
+usd     <- function(x, d = 2) paste0(ifelse(x < 0, "−", ""), "\\$", sprintf(paste0("%.", d, "f"), abs(x)))
+n_test  <- nrow(scores)
+
+# Every number quoted in the text is pulled from the result tables, so the prose
+# always matches whatever the scripts produced on this machine.
+mt   <- function(model) metrics[metrics$model == model, ]
+auc  <- function(model) sprintf("%.3f", mt(model)$auc)
+acc  <- function(model) sprintf("%s (%d/%d)", pct(mt(model)$accuracy), mt(model)$tp + mt(model)$tn, n_test)
+cf   <- function(feature) coefs[coefs$feature == feature, ]
+orx  <- function(feature) sprintf("%.2f×", cf(feature)$odds_ratio)
+pimp <- function(feature) imp$auc_loss[imp$feature == feature]
+sc   <- function(show) scores[scores$show == show, ]
+tst  <- function(metric) eda_test[eda_test$metric == metric, ]
+
+# ---- Section 1: when do shows officially open? -------------------------------
+# A show's first weeks are previews; the official opening (when critics' reviews
+# appear) is the first week that records regular performances.
+el_weeks   <- weeks[weeks$run_id %in% eligible$run_id, ]
+open_week  <- tapply(el_weeks$week[el_weeks$performances > 0],
+                     el_weeks$run_id[el_weeks$performances > 0], min)
+open_med   <- median(open_week)
+open_by_8  <- mean(open_week <= 8)
+
+# ---- Section 2: opening landscape and the price-change puzzle ----------------
+w8 <- function(outcome, measure) traj$median[traj$week == 8 & traj$outcome == outcome & traj$measure == measure]
+w8_long_occ  <- w8("Reached week 52",      "Seats filled (%)")
+w8_short_occ <- w8("Ended before week 52", "Seats filled (%)")
+w8_long_prc  <- w8("Reached week 52",      "Average ticket (Jan 2020 US$)")
+w8_short_prc <- w8("Ended before week 52", "Average ticket (Jan 2020 US$)")
+wk1          <- tst("Week-1 occupancy (%)")
+price_tr     <- tst("8-week ticket change ($)")
+
+med_occ   <- median(eligible$mean_occ)
+med_price <- median(eligible$mean_price)
+q_ur      <- eligible[eligible$mean_occ >= med_occ & eligible$mean_price >= med_price, ]
+q_ll      <- eligible[eligible$mean_occ <  med_occ & eligible$mean_price <  med_price, ]
+
+# Does a price rise mean more when seats are still empty? Split by occupancy.
+low_occ    <- eligible[eligible$mean_occ < med_occ, ]
+high_occ   <- eligible[eligible$mean_occ >= med_occ, ]
+lo_long_tr <- median(low_occ$trend_price[low_occ$long_run == 1])
+lo_shrt_tr <- median(low_occ$trend_price[low_occ$long_run == 0])
+lo_p       <- wilcox.test(trend_price ~ long_run, data = low_occ)$p.value
+hi_p       <- wilcox.test(trend_price ~ long_run, data = high_occ)$p.value
+
+# ---- Section 4: calendar and opening-night effects ---------------------------
+v <- weeks[weeks$valid, ]
+v$date <- as.Date(v$week_ending)
+v$yr   <- format(v$date, "%Y")
+# Price relative to the same show's average over the same calendar year
+v$rel  <- v$price / ave(v$price, v$run_id, v$yr)
+mon <- as.integer(format(v$date, "%m")); day <- as.integer(format(v$date, "%d"))
+xmas_prem <- median(v$rel[mon == 12 & day >= 25]) - 1   # week containing Christmas Day
+ny_prem   <- median(v$rel[mon == 1  & day <= 7])  - 1   # week containing New Year's Day
+
+# Opening-night week price versus the average of the week before and after it
+open_ratio <- unlist(lapply(split(el_weeks, el_weeks$run_id), function(g) {
+  ow <- min(g$week[g$performances > 0])
+  nb <- g$price[match(c(ow - 1, ow + 1), g$week)]
+  if (ow > 1 && !anyNA(nb)) g$price[g$week == ow] / mean(nb) else NULL
+}))
+open_dip  <- 1 - median(open_ratio)
+open_low  <- mean(open_ratio < 1)
+
+beau  <- weeks[weeks$show == "Beautiful: The Carole King Musical" & weeks$week <= 9, ]
+beau  <- beau[order(beau$week), ]
+b_14  <- mean(beau$price[1:4]); b_58 <- mean(beau$price[5:8]); b_57 <- mean(beau$price[5:7])
+gg_row <- sc("A Gentleman's Guide to Love and Murder")
+```
+
+<nav aria-label="Report sections"><a href="#data">1 · Data &amp; questions</a><a href="#patterns">2 · Box-office patterns</a><a href="#prediction">3 · Week-8 prediction</a><a href="#cases">4 · What the mistakes reveal</a><a href="#takeaways">5 · Takeaways &amp; methods</a></nav>
+
+<div class="lead">
+<em>Bonnie &amp; Clyde</em> and <em>Beautiful: The Carole King Musical</em> both filled **84.97%** of their seats in their first week on Broadway. One closed after **9 weeks**. The other ran for nearly **6 years**. If we cannot tell them apart from the first week, how much more does a producer know after **8** weeks, and which numbers carry that knowledge?
+</div>
+
+<div class="glance">
+<div><span class="big">`r sprintf("%d", nrow(runs))`</span>musical runs opened 2000–2015; **`r pct(mean(runs$long_run))`** reached a full year</div>
+<div><span class="big">`r sprintf("%.1f → %.1f", wk1$diff_median, w8_long_occ - w8_short_occ)`</span>point gap in median seats filled between long and short runs, week 1 → week 8</div>
+<div><span class="big">`r sprintf("%d/%d", mt("log_full")$tp + mt("log_full")$tn, n_test)`</span>later openings classified correctly from eight weeks of data (`r pct(mt("log_full")$accuracy)`)</div>
+<div><span class="big">`r orx("mean_occ")`</span>odds of a full year per +1 SD of eight-week occupancy, the strongest signal</div>
+</div>
+
+**In short.** The gap in seats filled between long and short runs more than doubled from week one to week eight. Using those first eight weeks, each model correctly classified `r mt("log_full")$tp + mt("log_full")$tn` of the `r n_test` later productions by whether they reached a full year. Average occupancy was the strongest signal. The mistakes of the prediction model imply why timing matters: *Beautiful* only reached opening night in week eight, while *Elf* was just a special holiday show that planned to end weeks after Christmas.
+
+This project asks two questions:
+
+1. **Patterns:** how do ticket prices and attendance differ between musicals that last and those that close early?
+2. **Early prediction:** using only a show's first eight weeks, how well can I predict whether it reaches a full year, and which early numbers matter most?
+
+### Why "52 weeks" and why "week 8"?
+
+Both cutoffs are my choices, so it is worth saying why I made them.
+
+**A full year is a demand test, not a profit test.** Profit depends on budgets and weekly running costs that the data does not contain, and run length says nothing about artistic quality. What a year *does* guarantee is that a show has sold tickets through every part of the calendar: the holiday peak, the quieter winter weeks that follow, and the summer tourist season. A show cannot get there on opening buzz alone. The cutoff also works statistically: `r pct(mean(runs$long_run))` of runs reach it, so both outcomes have plenty of examples to learn from.
+
+**Week 8 is the earliest point where reviews have had time to act.** A musical starts with discounted *previews* and only officially "opens", which is when critics publish their reviews, some weeks later. In the data the median show opened in **week `r open_med`**, and `r pct(open_by_8)` had opened by week 8. So eight weeks covers the preview period plus roughly three weeks of post-review sales, while still being early enough for a producer to act on.
+
+### Data
+
+I combine three tables bundled in `data/`:
+
+- **Playbill weekly grosses** (via TidyTuesday): 47,524 show-week records from June 1985 to March 2020, with seats sold, % of seats filled, average ticket price and theatre size.
+- **CORGIS show-type labels**, to keep musicals and drop plays and special events.
+- **US Bureau of Labor Statistics CPI**, to convert every weekly ticket price into January 2020 dollars, so that a 2001 ticket and a 2015 ticket are comparable.
+
+Three cleaning decisions shape everything that follows:
+
+- **Matching the two sources.** Show titles are spelled differently in Playbill and CORGIS, so I matched weeks by their unique attendance-and-gross "signature" first and used normalized titles only as a fallback.
+- **Defining a run.** Following Alex Cookson, one *run* follows one production from its first reported week (previews included). A new run starts only if a title goes dark for **more than 90 days**, so a revival years later counts separately, while a short holiday or strike break does not split one production into two.
+- **Choosing the cohort.** I kept musicals that opened in **2000–2015**, so every show had at least a full year of possible history before the archive ends in March 2020. That gives **`r nrow(runs)` runs, of which `r sum(runs$long_run)` (`r pct(mean(runs$long_run))`) reached week 52**.
+
+For the eight-week analysis I kept **`r nrow(eligible)` eligible runs** (`r sum(eligible$long_run)` long, `r sum(!eligible$long_run)` shorter). I removed 21 runs that had already closed by week 8, because predicting the fate of a show that has already closed is not a forecast, and 7 runs with dark or missing weeks among weeks 1–8, which I chose to drop rather than fill in with guesses.
+
+## 2. What distinguishes musicals that last? {#patterns}
+
+### Over the whole run
+
+I first summarize each production by its average over its entire run, giving every production equal weight so that a ten-year hit does not drown out a ten-week flop. The median long run filled **`r sprintf("%.1f%%", eda_sum$occupancy[2])`** of its seats at **`r usd(eda_sum$real_ticket[2])`** per ticket; the median shorter run filled **`r sprintf("%.1f%%", eda_sum$occupancy[1])`** at **`r usd(eda_sum$real_ticket[1])`** (Wilcoxon rank-sum tests, both *p* < 0.001).
+
+```{r fig-distributions, fig.cap="Figure 1. Average seats filled and inflation-adjusted ticket price over each production's whole run (228 of 229 runs; Young Frankenstein has no usable price or attendance fields). Each dot is one production; boxes mark the middle 50% and the median.", fig.alt="Boxplots comparing full-run average ticket price and occupancy between musicals ending before week 52 and those reaching week 52."}
+knitr::include_graphics("figures/run-distributions.png")
+```
+
+This is not yet useful to a producer. Whole-run averages include months of word of mouth that nobody can see on opening night, and a show that runs longer naturally has more time to build an audience. The real question is what is visible *early*.
+
+### The first eight weeks
+
+Figure 2 lines up all `r nrow(eligible)` eligible productions at their first reported week and follows the median show in each group.
+
+- **Seats filled.** In week 1, eventual long runs were already ahead by **`r sprintf("%.1f", wk1$diff_median)` percentage points** (`r sprintf("%.1f%%", wk1$median_long)` vs `r sprintf("%.1f%%", wk1$median_short)`, *p* < 0.001). By week 8 the gap had grown to **`r sprintf("%.1f", w8_long_occ - w8_short_occ)` points** (`r sprintf("%.1f%%", w8_long_occ)` vs `r sprintf("%.1f%%", w8_short_occ)`). Long runs held their audience; shorter runs slowly lost theirs, especially after their official opening.
+- **Ticket prices.** Both groups *raised* prices over the eight weeks, which is expected as discounted previews give way to full-price performances. By week 8 the median long run charged `r usd(w8_long_prc)` and the median shorter run `r usd(w8_short_prc)`.
+
+```{r fig-trajectories, fig.cap="Figure 2. Weekly medians (lines) and middle-50% bands over the first eight weeks for the 201 eligible runs (80 long runs, 121 shorter runs).", fig.alt="Eight-week trajectories of inflation-adjusted ticket prices and theatre occupancy for eventual long runs versus shorter runs."}
+knitr::include_graphics("figures/opening-weeks.png")
+```
+
+::: {.keypoint}
+**A puzzle about prices.** Measured on its own, the size of the price rise (average of weeks 5–8 minus weeks 1–4) barely differs between the groups: `r usd(price_tr$median_long)` for long runs vs `r usd(price_tr$median_short)` for shorter runs (*p* = `r fmt_p(price_tr$p_value)`). Yet in Section 3 the same number turns out to be a significant predictor. The explanation is that a price rise means different things in different theatres. In a theatre that is already nearly full, a higher price says little. In a theatre with **empty seats**, raising prices and still keeping the audience is a sign that demand is building. Splitting the openings at median occupancy shows exactly this: among the less-full half, the shows that went on to last raised prices by **`r usd(lo_long_tr)`** versus **`r usd(lo_shrt_tr)`** for those that closed (*p* = `r fmt_p(lo_p)`), while among the fuller half there is no difference (*p* = `r fmt_p(hi_p)`). The price change carries information, but only once you know how full the house is.
+:::
+
+### The opening landscape
+
+One natural idea is to group openings with PCA and K-means clustering. When I plotted the data, however, the openings formed one continuous cloud with no gaps between groups. K-means would still have returned clusters, because it always does, but the boundaries would have been arbitrary. And with two dominant measures, PCA would only have rotated them into axes that are harder to explain. I therefore plotted the two measures directly: eight-week average occupancy against eight-week average ticket price (Figure 3).
+
+```{r fig-landscape, fig.cap=sprintf("Figure 3. Eight-week average occupancy versus inflation-adjusted ticket price for all 201 eligible openings. Dashed lines mark the medians (%.1f%% occupancy, $%.2f ticket). Six productions are labeled.", med_occ, med_price), fig.alt="Scatter plot of eight-week mean occupancy versus mean ticket price for 201 Broadway musicals, colored by whether they reached 52 weeks."}
+knitr::include_graphics("figures/opening-landscape.png")
+```
+
+The two dashed median lines divide the openings into four quadrants. In the upper right (fuller *and* pricier than the median, home of *Hamilton* and *The Book of Mormon*), **`r sprintf("%.1f%% (%d of %d)", 100 * mean(q_ur$long_run), sum(q_ur$long_run), nrow(q_ur))`** reached a year. In the lower left, only **`r sprintf("%.1f%% (%d of %d)", 100 * mean(q_ll$long_run), sum(q_ll$long_run), nrow(q_ll))`** did. But the upper right is not a guarantee: *Evita* (46 weeks) and *On the Twentieth Century* (23 weeks) sold extremely well and still closed within a year. Averages alone leave a lot unexplained, so I next asked whether a model that also sees early *trends* can do better.
+
+## 3. Predicting a one-year run at week eight {#prediction}
+
+### A fair test: only learn from the past
+
+If I split shows into training and test sets at random, a model could learn from a 2014 show and then be "tested" on a 2012 one, using information no producer in 2012 had. So I split by time instead:
+
+- **Training: openings from 2000–2009** (`r splits$n[1]` runs, `r splits$long[1]` long). I left out `r splits$n[2]` earlier productions whose titles return in the test period (for example the 2006 *Les Misérables* revival, whose title returns in 2014) so that the same musical never sits on both sides of the test.
+- **Buffer: 2010** (`r splits$n[3]` runs, not used). A show that opened in December 2009 only "becomes" a long run in December 2010. Skipping 2010 means every training outcome was already known before the first test show opened.
+- **Test: openings from 2011–2015** (`r splits$n[4]` runs: `r splits$long[4]` long, `r splits$n[4] - splits$long[4]` shorter), never seen during training.
+
+### Five early numbers, two models
+
+Each model sees five numbers per show, all known at week 8:
+
+| Feature | What it captures |
+|---|---|
+| Eight-week average occupancy | How strong demand is |
+| Occupancy change (weeks 5–8 minus weeks 1–4) | Whether the audience is growing or shrinking after the typical opening |
+| Eight-week average ticket price (Jan 2020 $) | How much people are willing to pay |
+| Ticket-price change (weeks 5–8 minus weeks 1–4) | Whether the show can charge more as previews end |
+| Theatre size (seats) | Whether a bigger house is harder to keep full |
+
+**Logistic regression** is my main model: with only `r splits$n[1]` training shows, a simple model is less likely to memorize noise, and it shows the direction and size of each effect with a *p*-value. A **random forest** (400 trees) checks whether non-linear patterns or interactions add anything. To see what each ingredient is worth, I also fit each model *without* the occupancy-change feature, and compare against two simple baselines: always predicting the most common outcome, and using week-1 occupancy alone.
+
+::: {.howto}
+**How to read the table.** **AUC** is the probability that the model gives a randomly chosen long run a higher score than a randomly chosen short run: 0.5 is a coin flip and 1.0 is perfect ranking. **Accuracy** counts correct yes/no calls when the model predicts "long run" for scores of 0.50 or above. Since `r splits$n[4] - splits$long[4]` of the `r n_test` test shows closed early, simply guessing "closes early" every time already scores `r pct(mt("prior")$accuracy)`. That is the bar to beat.
+:::
+
+```{r model-table}
+model_labels <- c(
+  prior     = "Baseline · always guess “closes early”",
+  opening   = "Logistic · week-1 occupancy only",
+  log_basic = "Logistic · 8 weeks, without occupancy change",
+  log_full  = "Logistic · 8 weeks, all five features",
+  rf_basic  = "Random forest · 8 weeks, without occupancy change",
+  rf_full   = "Random forest · 8 weeks, all five features"
+)
+tbl_m <- data.frame(
+  Model = unname(model_labels[metrics$model]),
+  AUC = sprintf("%.3f", metrics$auc),
+  "Accuracy" = sprintf("%.1f%% (%d/%d)", 100 * metrics$accuracy, metrics$tp + metrics$tn, n_test),
+  "Long runs caught" = sprintf("%d/%d", metrics$tp, metrics$tp + metrics$fn),
+  "Short runs caught" = sprintf("%d/%d", metrics$tn, metrics$tn + metrics$fp),
+  check.names = FALSE
+)
+table_html(tbl_m)
+```
+
+What the table shows:
+
+1. **Eight weeks beat one week.** Week-1 occupancy alone reaches an AUC of `r auc("opening")` and `r acc("opening")` accuracy, already well above guessing. Using all eight weeks raises AUC to **`r auc("log_full")`** (logistic) and **`r auc("rf_full")`** (random forest), at `r acc("log_full")` and `r acc("rf_full")` accuracy.
+2. **The attendance trend adds information.** Adding occupancy change lifts AUC from `r auc("log_basic")` to `r auc("log_full")` for logistic regression and from `r auc("rf_basic")` to `r auc("rf_full")` for the random forest, where it also cuts false alarms from `r mt("rf_basic")$fp` to `r mt("rf_full")$fp`.
+3. **The simple model is as good as the complex one.** The two full models reach the same accuracy and differ by only `r sprintf("%.3f", mt("rf_full")$auc - mt("log_full")$auc)` in AUC. AUC here compares `r splits$long[4]` × `r n_test - splits$long[4]` = `r splits$long[4] * (n_test - splits$long[4])` long-versus-short pairs, so that gap is about `r round((mt("rf_full")$auc - mt("log_full")$auc) * splits$long[4] * (n_test - splits$long[4]))` pairs ranked differently, and one show changes accuracy by 1.5 points. That is too small to call either model better. Logistic regression catches `r mt("log_full")$tp` of `r mt("log_full")$tp + mt("log_full")$fn` long runs; the random forest raises fewer false alarms (`r mt("rf_full")$fp` vs `r mt("log_full")$fp`). Because the simpler model loses nothing, I rely on it for interpretation.
+
+### Which early numbers matter?
+
+Figure 4 shows each feature's importance from both models. On the left, the logistic regression effect of a one-standard-deviation increase in each feature, holding the others fixed. On the right, how much the random forest's test AUC drops when that single feature is randomly shuffled (averaged over 40 shuffles); a big drop means the forest depends on it.
+
+```{r fig-signals, fig.cap="Figure 4. Left: standardized logistic regression coefficients with 95% confidence intervals (teal = p < 0.05). Right: average drop in the random forest's held-out AUC when each feature is shuffled 40 times.", fig.alt="Two-panel plot comparing standardized logistic regression coefficients with 95% confidence intervals and random forest permutation importance."}
+knitr::include_graphics("figures/model-signals.png")
+```
+
+```{r coef-table}
+feat_names <- c(
+  mean_occ     = "Eight-week average occupancy",
+  trend_price  = "Ticket-price change (wk 5–8 vs 1–4)",
+  trend_occ    = "Occupancy change (wk 5–8 vs 1–4)",
+  mean_price   = "Eight-week average ticket price",
+  theatre_size = "Theatre size"
+)
+ord <- order(coefs$p_value)
+tbl_c <- data.frame(
+  "Feature (+1 SD)" = unname(feat_names[coefs$feature[ord]]),
+  "Log-odds" = sprintf("%+.2f", coefs$estimate[ord]),
+  "Odds ratio" = sprintf("%.2f×", coefs$odds_ratio[ord]),
+  "p-value" = fmt_p(coefs$p_value[ord]),
+  "RF AUC drop" = sprintf("%+.3f", imp$auc_loss[match(coefs$feature[ord], imp$feature)]),
+  check.names = FALSE
+)
+table_html(tbl_c)
+```
+
+- **Both models put occupancy first.** In the logistic regression, a one-standard-deviation increase in average occupancy was associated with roughly four times the odds of reaching a year, holding the other features fixed. Shuffling occupancy hurt the random forest's predictions more than shuffling any other feature. Theatre size added little predictive value in this sample.
+- **The models differ in the middle.** In the logistic regression, shows with rising attendance or ticket prices had higher odds of reaching a year, even after accounting for their average levels. The forest relied more on average ticket price than on either trend. Average ticket price and occupancy tend to move together, so they carry some of the same information about demand. The two models can give those signals different amounts of credit.
+
+## 4. What the model's mistakes reveal {#cases}
+
+A wrong prediction is useful if it has a reason. Looking at the test shows the models got wrong, most mistakes trace back to one assumption built into my features: that "weeks 1–4" and "weeks 5–8" mean the same thing for every show. They don't.
+
+### Case 1: when a show's clock runs differently (*Beautiful* and *Elf*)
+
+The price-change feature works because, for a typical show, weeks 1–4 are mostly previews and weeks 5–8 mostly come after the official opening, when full prices start. The models learned that a show able to raise prices after opening has real demand. Two shows broke that pattern in opposite directions.
+
+```{r fig-cases, fig.cap="Figure 5. First eight weeks of Beautiful (ran 310 weeks) and Bonnie & Clyde (ran 9 weeks). Both began at 84.97% occupancy. Bonnie & Clyde officially opened in week 5 and lost nearly half its audience within three weeks; Beautiful stayed in previews until week 8, its opening-night week, which also had its lowest average price ($89).", fig.alt="Line plots comparing weekly occupancy and inflation-adjusted ticket prices for Beautiful and Bonnie & Clyde over their first eight weeks."}
+knitr::include_graphics("figures/paired-openings.png")
+```
+
+**Bonnie & Clyde was easy.** It opened officially in week 5, and over the next three weeks its houses fell from 90% to 53% full. Both models gave it a score of about `r sprintf("%.2f", sc("Bonnie & Clyde")$log_full)`, a near-certain "closes early". They were right.
+
+**Beautiful was the logistic model's only missed long run** (score `r sprintf("%.2f", sc("Beautiful: The Carole King Musical")$log_full)`; random forest `r sprintf("%.2f", sc("Beautiful: The Carole King Musical")$rf_full)`), even though it averaged `r sprintf("%.1f%%", sc("Beautiful: The Carole King Musical")$mean_occ)` occupancy and `r usd(sc("Beautiful: The Carole King Musical")$mean_price)` per ticket. The reason is its unusually long preview period:
+
+- Its first reported week ended on **24 November 2013**, but it did not officially open until **week 8** (the week ending 12 January 2014). So all eight weeks were previews, and the post-opening price rise the model looks for simply had not happened yet.
+- Opening-night weeks tend to show a low average ticket price. Across the eligible shows, the opening week's average price was a median **`r pct(open_dip)` below** the weeks on either side, and lower in `r pct(open_low, 0)` of shows. *Beautiful*'s opening week was an extreme case: **`r usd(beau$price[8])`**, against `r usd(beau$price[7])` the week before and `r usd(beau$price[9])` the week after.
+- That single week made the whole feature negative. Weeks 1–4 averaged `r usd(b_14)` and weeks 5–8 averaged `r usd(b_58)`, a change of **`r usd(b_58 - b_14)`**. Without week 8, weeks 5–7 averaged `r usd(b_57)`, which is *higher* than weeks 1–4.
+
+**Elf is the mirror image.** It was a planned holiday engagement with no previews, and its first week ended on 11 November 2012. That put its weeks 5–8 at **9–30 December**, exactly the Christmas and New Year weeks. Across all musicals in the data, a show's average price in the week containing Christmas Day ran a median **`r pct(xmas_prem, 0)`** above its own average for that year, and the New Year week **`r pct(ny_prem, 0)`** above. *Elf*'s price change was therefore a large **+`r usd(sc("Elf")$trend_price)`**, and the models scored it `r sprintf("%.2f", sc("Elf")$log_full)` (logistic) and `r sprintf("%.2f", sc("Elf")$rf_full)` (forest), although it was always scheduled to close after nine weeks.
+
+The same feature also explains a difference between the models. *A Gentleman's Guide to Love and Murder* opened officially in week 4 and then raised prices by `r usd(gg_row$trend_price, 0)`. Logistic regression, which rewards a price rise directly, caught it (`r sprintf("%.2f", gg_row$log_full)`); the random forest did not (`r sprintf("%.2f", gg_row$rf_full)`).
+
+### Case 2: planned run length and business constraints
+
+The table summarizes five cases. Its final two rows show why strong early sales can still lead to a false alarm.
+
+```{r error-table}
+pick <- c("Beautiful: The Carole King Musical", "Bonnie & Clyde", "Elf",
+          "On the Twentieth Century", "Evita")
+ex <- scores[match(pick, scores$show), ]
+tbl_e <- data.frame(
+  Production = c("Beautiful (Nov 2013)", "Bonnie & Clyde (Nov 2011)",
+                 "Elf (Nov 2012)", "On the Twentieth Century (Feb 2015)",
+                 "Evita (Mar 2012)"),
+  "8-wk occupancy" = sub("-", "−", sprintf("%.1f%% (%+.1f pts)", ex$mean_occ, ex$trend_occ), fixed = TRUE),
+  "8-wk ticket" = sprintf("$%.0f (%s$%.0f)", ex$mean_price, ifelse(ex$trend_price >= 0, "+", "−"), abs(ex$trend_price)),
+  "Score: logistic / forest" = sprintf("%.2f / %.2f", ex$log_full, ex$rf_full),
+  "Actual run" = paste(ex$n_weeks, "wks"),
+  "What happened" = c(
+    "Missed hit: opened in week 8, so no post-opening price rise yet",
+    "Correct: attendance collapsed after opening in week 5",
+    "False alarm: planned 9-week holiday run, priced up for Christmas",
+    "False alarm: planned 20-week limited run, extended 2 weeks",
+    "False alarm: strong opening, but the show closed when its three leads left"
+  ),
+  check.names = FALSE
+)
+table_html(tbl_e)
+```
+
+*On the Twentieth Century* was a planned 20-week engagement that was extended by two weeks ([original announcement](https://playbill.com/article/on-the-twentieth-century-with-kristin-chenoweth-and-peter-gallagher-sets-2015-broadway-opening-com-218284); [extension](https://playbill.com/article/on-the-twentieth-century-revival-starring-kristin-chenoweth-extends-on-broadway-com-348027)). Its short run therefore does not establish weak demand.
+
+*Evita* also opened strongly, but closed after 46 weeks without recouping its investment ([financial outcome](https://playbill.com/article/broadway-revival-of-evita-starring-ricky-martin-did-not-recoup-investment-com-201964)). Producers cited difficulties replacing departing leads Ricky Martin, Elena Roger and Michael Cerveris ([closing announcement](https://playbill.com/article/requiem-broadways-evita-will-close-jan-26-tour-will-launch-in-ri-com-200640)). These cases expose different omissions: planned engagement length and cast availability can constrain duration, while evaluating profitability additionally requires costs and investment data.
+
+## 5. Takeaways, limitations and methods {#takeaways}
+
+### What I learned
+
+- **Look at level and trend together.** A high eight-week occupancy is the strongest single sign of a long run, but a full house *that stays full while prices rise* is what separates lasting hits from shows that open strongly and fade.
+- **Count weeks from the show's own milestones, not from week 1.** A fixed eight-week window treats a show still in previews (*Beautiful*) the same as one that opened a month ago, and a November opening (*Elf*) the same as a spring one. Price changes in particular must be read against the opening date and the holiday calendar.
+- **Judge limited engagements on their own terms.** For a planned 20-week run, filling the house and earning an extension suggests healthy demand even though it misses a 52-week cutoff. Limited and open-ended engagements should therefore be evaluated separately.
+
+### Limitations and future extensions
+
+- **Small test set.** With `r n_test` test shows, one show moves accuracy by 1.5 points, so differences of a few hundredths in AUC between models should not be over-read.
+- **Align the window to opening night.** Measuring "before" and "after" around each show's official opening, rather than fixed weeks 1–4 and 5–8, would directly fix the *Beautiful*-type error.
+- **Remove seasonality.** Expressing each week's price and occupancy relative to the Broadway-wide average for that same week would strip out the Christmas premium that misled the models on *Elf*.
+- **Add business context.** The grosses do not record planned run length, cast commitments, running costs, reviews or awards. Engagement type and cast availability could improve duration forecasts. Evaluating profitability would additionally require costs and investment data.
+
+### Data and reproducibility
+
+Every number, table and figure in this report is regenerated from the three files in `data/` when the report is knitted, by three commented R scripts:
+
+- `scripts/cohort.R` matches Playbill weeks to CORGIS musical labels (weekly signature first, normalized title as fallback), splits runs with the 90-day rule, converts prices to January 2020 dollars and builds the eight-week features for the `r nrow(eligible)`-run cohort.
+- `scripts/explore.R` runs the Wilcoxon rank-sum tests and draws Figures 1, 2, 3 and 5.
+- `scripts/predict.R` makes the 2000–2009 / 2011–2015 split, fits the standardized logistic regression and a 400-tree random forest written in base R (no machine-learning packages needed), computes test metrics and 40-shuffle permutation importance, and draws Figure 4.
+
+**Sources.** Alex Cookson compiled the Playbill weekly grosses and the CPI series and introduced the 90-day run rule ([Cookson's analysis](https://www.alexcookson.com/post/most-successful-broadway-show-of-all-time/); [TidyTuesday dataset](https://github.com/rfordatascience/tidytuesday/blob/main/data/2020/2020-04-28/readme.md)). Show types come from the [CORGIS Broadway dataset](https://corgis-edu.github.io/corgis/csv/broadway/).
+
+
+**Case-study background sources.** Kenneth Jones, Playbill, [closing announcement for *Evita*](https://playbill.com/article/requiem-broadways-evita-will-close-jan-26-tour-will-launch-in-ri-com-200640), 11 December 2012; Andrew Gans, Playbill, [report on *Evita*'s unrecouped investment](https://playbill.com/article/broadway-revival-of-evita-starring-ricky-martin-did-not-recoup-investment-com-201964), 28 January 2013. The first reports the producers' explanation for closing; the second reports the financial outcome, citing Bloomberg.
